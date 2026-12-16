@@ -8,39 +8,72 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Check out sources
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: 24
           cache: npm
-      - name: Install dependencies
+
+      - name: Install JavaScript dependencies
         run: npm ci --omit=optional
-      - name: Generate web assets
+
+      - name: Build shared web app
         run: npm run generate
-      - name: Sync iOS
+
+      - name: Sync Capacitor iOS project
         run: npx cap sync ios
-      - name: Install locked CocoaPods dependencies
+
+      - name: Install CocoaPods dependencies
         working-directory: ios/App
         run: pod install --deployment
-      - name: Build device app
+
+      - name: Build iPhone and iPad Release
+        working-directory: ios/App
         run: |
-          set -o pipefail
-          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/abs-build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 build
-      - name: Package and validate IPA
+          xcodebuild -quiet -workspace App.xcworkspace -scheme App \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            ARCHS=arm64 build
+
+      - name: Verify device binary, bundled client and IPA
         run: |
           set -euo pipefail
-          mkdir -p Payload
-          app=$(find "$RUNNER_TEMP/abs-build/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' -print -quit)
-          test -n "$app"
-          cp -R "$app" Payload/
-          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
-          lipo -verify_arch arm64 "$app/$executable"
+          mkdir Payload
+          ditto ios/App/build/Build/Products/Release-iphoneos/Audiobookshelf.app Payload/Audiobookshelf.app
+          app=Payload/Audiobookshelf.app
+          plutil -lint "$app/Info.plist"
+          plutil -p "$app/Info.plist"
+          binary="$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")"
+          xcrun lipo "$binary" -verify_arch arm64
+          xcrun vtool -show-build "$binary" | tee platform.txt
+          grep -Eq 'platform +IOS[[:space:]]* platform.txt
+          test -s "$app/public/index.html"
+          test -s "$app/Frameworks/Capacitor.framework/Capacitor"
           zip -qry Audiobookshelf-unsigned.ipa Payload
           unzip -tq Audiobookshelf-unsigned.ipa
-      - uses: actions/upload-artifact@v4
+          shasum -a 256 Audiobookshelf-unsigned.ipa
+
+      - name: Upload unsigned device IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Audiobookshelf-unsigned-IPA
+          path: Audiobookshelf-unsigned.ipa
+          if-no-files-found: error
+ platform.txt
+          test -s "$app/public/index.html"
+          test -s "$app/Frameworks/Capacitor.framework/Capacitor"
+          zip -qry Audiobookshelf-unsigned.ipa Payload
+          unzip -tq Audiobookshelf-unsigned.ipa
+          shasum -a 256 Audiobookshelf-unsigned.ipa
+
+      - name: Upload unsigned device IPA
+        uses: actions/upload-artifact@v4
         with:
           name: Audiobookshelf-unsigned-IPA
           path: Audiobookshelf-unsigned.ipa
