@@ -52,20 +52,7 @@ jobs:
           binary="$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")"
           xcrun lipo "$binary" -verify_arch arm64
           xcrun vtool -show-build "$binary" | tee platform.txt
-          grep -Eq 'platform +IOS[[:space:]]* platform.txt
-          test -s "$app/public/index.html"
-          test -s "$app/Frameworks/Capacitor.framework/Capacitor"
-          zip -qry Audiobookshelf-unsigned.ipa Payload
-          unzip -tq Audiobookshelf-unsigned.ipa
-          shasum -a 256 Audiobookshelf-unsigned.ipa
-
-      - name: Upload unsigned device IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: Audiobookshelf-unsigned-IPA
-          path: Audiobookshelf-unsigned.ipa
-          if-no-files-found: error
- platform.txt
+          grep -Eq 'platform +IOS[[:space:]]*$' platform.txt
           test -s "$app/public/index.html"
           test -s "$app/Frameworks/Capacitor.framework/Capacitor"
           zip -qry Audiobookshelf-unsigned.ipa Payload
